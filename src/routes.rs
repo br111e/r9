@@ -85,7 +85,13 @@ pub(crate) fn json_error(code: u16, msg: &str) -> Response {
 pub(crate) fn require_key(st: &AppState, headers: &HeaderMap) -> Result<Option<String>, Response> {
     let keys = st.db.api_keys();
     if keys.is_empty() {
-        return Ok(None);
+        if std::env::var("R9_ALLOW_OPEN").ok().as_deref() == Some("1") {
+            return Ok(None);
+        }
+        return Err(json_error(
+            401,
+            "no api key configured - buat API key dulu di dashboard (/api/keys) atau set R9_ALLOW_OPEN=1",
+        ));
     }
     let given = headers
         .get("authorization")
@@ -109,6 +115,25 @@ pub(crate) fn require_key(st: &AppState, headers: &HeaderMap) -> Result<Option<S
         }
     }
     Err(json_error(401, "invalid api key"))
+}
+
+pub(crate) fn valid_session(st: &AppState, headers: &HeaderMap) -> bool {
+    let Some(hash) = st.db.password_hash() else {
+        return true;
+    };
+    let tok = bearer(headers);
+    if tok.is_empty() {
+        return false;
+    }
+    let mut g = st.sessions.lock().unwrap();
+    match g.get(&tok) {
+        Some(s) if s.created.elapsed() < session_ttl() && s.pw_tag == pw_tag(&hash) => true,
+        Some(_) => {
+            g.remove(&tok);
+            false
+        }
+        None => false,
+    }
 }
 
 pub(crate) fn bearer(headers: &HeaderMap) -> String {

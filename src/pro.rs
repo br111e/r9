@@ -565,6 +565,9 @@ async fn api_settings_post(
     headers: HeaderMap,
     Json(b): Json<Value>,
 ) -> Response {
+    if st.db.password_hash().is_some() && !crate::routes::valid_session(&st, &headers) {
+        return json_error(401, "login required");
+    }
     if let Some(r) = api_guard(&st, &headers) {
         return r;
     }
@@ -1284,23 +1287,67 @@ async fn v1_responses_compact(
     .await
 }
 
-fn host_is_private(host: &str) -> bool {
+fn ip_blocked(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                || o[0] == 0
+        }
+        IpAddr::V6(v6) => {
+            if let Some(m) = v6.to_ipv4_mapped() {
+                return ip_blocked(IpAddr::V4(m));
+            }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// Parse URL (WHATWG normalizes numeric IP forms), block private/internal targets,
+/// and verify DNS answers are all public.
+async fn check_url_safe(raw: &str) -> Result<reqwest::Url, String> {
+    let block = || "host private/internal diblokir (SSRF guard)".to_string();
+    let u = reqwest::Url::parse(raw).map_err(|e| format!("url invalid: {e}"))?;
+    if !matches!(u.scheme(), "http" | "https") {
+        return Err("url harus http(s)://".into());
+    }
+    let host = u.host_str().ok_or_else(|| "url tanpa host".to_string())?.to_string();
     let h = host.trim_matches(['[', ']']).to_lowercase();
-    if h == "localhost" || h == "0.0.0.0" || h.ends_with(".local") || h.ends_with(".internal") {
-        return true;
+    if h == "localhost" || h.ends_with(".local") || h.ends_with(".internal") || h.ends_with(".localhost") {
+        return Err(block());
     }
-    let parts: Vec<u8> = h.split('.').filter_map(|x| x.parse::<u8>().ok()).collect();
-    if parts.len() == 4 {
-        let (a, b) = (parts[0], parts[1]);
-        return a == 127
-            || a == 10
-            || a == 0
-            || (a == 169 && b == 254)
-            || (a == 172 && (16..32).contains(&b))
-            || (a == 192 && b == 168)
-            || (a == 100 && (64..128).contains(&b));
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        if ip_blocked(ip) {
+            return Err(block());
+        }
+        return Ok(u);
     }
-    false
+    let port = u.port_or_known_default().unwrap_or(80);
+    let addrs = tokio::net::lookup_host((host.as_str(), port))
+        .await
+        .map_err(|e| format!("dns error: {e}"))?;
+    let mut any = false;
+    for a in addrs {
+        any = true;
+        if ip_blocked(a.ip()) {
+            return Err(block());
+        }
+    }
+    if !any {
+        return Err("host tidak resolve".into());
+    }
+    Ok(u)
 }
 
 fn strip_html(raw: &str) -> (String, String) {
@@ -1352,24 +1399,14 @@ async fn v1_web_fetch(
     if let Err(r) = require_key(&st, &headers) {
         return r;
     }
-    let url = b.get("url").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return json_error(400, "url harus http(s)://");
-    }
-    let host = url
-        .split("://")
-        .nth(1)
-        .and_then(|x| x.split('/').next())
-        .and_then(|x| x.split('@').next_back())
-        .map(|x| x.split(':').next().unwrap_or(x))
-        .unwrap_or("")
-        .to_string();
-    if host_is_private(&host) {
-        return json_error(400, "host private/internal diblokir (SSRF guard)");
-    }
+    let raw = b.get("url").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+    let url = match check_url_safe(&raw).await {
+        Ok(u) => u,
+        Err(e) => return json_error(400, &e),
+    };
     let r = tokio::time::timeout(
         std::time::Duration::from_secs(12),
-        st.client.get(&url).header("user-agent", "r9-fetch/1.0").send(),
+        st.client.get(url.clone()).header("user-agent", "r9-fetch/1.0").send(),
     )
     .await;
     match r {
@@ -1377,7 +1414,7 @@ async fn v1_web_fetch(
             let status = up.status().as_u16();
             let text = up.text().await.unwrap_or_default();
             let (title, body) = strip_html(&text);
-            Json(json!({"url": url, "status": status, "title": title, "text": body}))
+            Json(json!({"url": url.to_string(), "status": status, "title": title, "text": body}))
                 .into_response()
         }
         Ok(Err(e)) => json_error(502, &format!("fetch error: {e}")),

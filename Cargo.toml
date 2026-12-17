@@ -1,6 +1,6 @@
 [package]
 name = "r9"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "9router-rs — ringan, cepat, satu binary"
 license = "MIT"
