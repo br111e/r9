@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>r9 — pixel router</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+  :root, [data-theme="cream"]{
+    /* pastel redup — dusty, nyaman; latar cream */
+    --pink:#d3a0ac; --peach:#d6ac8c; --butter:#cdbb85; --mint:#99bda5;
+    --sky:#98b4cb; --lav:#ada0c7;
+    --ink:#2a2333; --bg:#f2e8d5; --dots:#e3d6be; --panel:#fbf6ea; --panel2:#eee2cb;
+    --line:#d8cab0; --text:#2a2333; --muted:#7b6f86; --shadow:#2a2333;
+    --inp:#fffdf7; --err:#a83747; --onaccent:#1a1522; --panelT:rgba(251,246,234,.86);
+    --pix:3px;
+  }
+  [data-theme="dark"]{
+    --ink:#151119; --bg:#252030; --dots:#332d3f; --panel:#2e2939; --panel2:#393347;
+    --line:#47405a; --text:#e6e0ee; --muted:#a69db7; --shadow:#0c0a10;
+    --inp:#1b1724; --err:#e79aa8; --onaccent:#1a1522; --panelT:rgba(40,35,51,.86);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; color:var(--text); font-family:"VT323",ui-monospace,monospace;
+    font-size:20px; line-height:1.2; min-height:100vh;
+    background:
+      radial-gradient(circle at 1px 1px, var(--dots) 1px, transparent 1px) 0 0/18px 18px,
+      var(--bg);
+  }
+  #bgdeco{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none}
+  header,nav.tabs,main,footer{position:relative;z-index:1}
+  .hidden{display:none!important}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    padding:14px 20px 6px;max-width:1240px;margin:0 auto}
+  .logo{background:var(--butter);border:var(--pix) solid var(--ink);padding:5px 7px;
+    box-shadow:5px 5px 0 var(--shadow);line-height:0}
+  .pxlogo{display:block;image-rendering:pixelated}
+  .title{font-size:18px;color:var(--muted)}
+  .title b{color:var(--text);font-weight:normal}
+  .dot{display:inline-block;width:12px;height:12px;background:var(--mint);
+    border:3px solid var(--ink);margin-right:6px;vertical-align:middle}
+  .spacer{flex:1}
+  .pill{font-size:15px;color:var(--muted)}
+  nav.tabs{max-width:1240px;margin:6px auto 0;padding:0 20px;display:flex;gap:8px;flex-wrap:wrap}
+  .tab{font-family:"Press Start 2P",monospace;font-size:9px;padding:9px 10px;cursor:pointer;
+    background:var(--panel2);color:var(--text);border:var(--pix) solid var(--ink);
+    box-shadow:3px 3px 0 var(--shadow);letter-spacing:.5px}
+  .tab.active{background:var(--lav);color:var(--ink)}
+  .tab:active{transform:translate(2px,2px);box-shadow:none}
+  main{max-width:1240px;margin:0 auto;padding:6px 20px 40px}
+  h2{font-family:"Press Start 2P",monospace;font-size:11px;margin:22px 0 10px;
+    display:inline-block;color:var(--ink);border:var(--pix) solid var(--ink);
+    padding:7px 9px;box-shadow:4px 4px 0 var(--shadow);background:var(--butter)}
+  #tab-dash h2:nth-of-type(1){background:var(--sky)}
+  #tab-dash h2:nth-of-type(2){background:var(--mint)}
+  .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+  .card{border:var(--pix) solid var(--ink);background:var(--panelT);
+    box-shadow:4px 4px 0 var(--shadow);padding:10px 12px}
+  .card .k{font-family:"Press Start 2P",monospace;font-size:8px;color:var(--muted);margin-bottom:6px}
+  .card .v{font-size:30px;line-height:1;color:var(--text)}
+  .stats .card:nth-child(1){background:var(--pink);color:var(--ink)}
+  .stats .card:nth-child(2){background:var(--butter);color:var(--ink)}
+  .stats .card:nth-child(3){background:var(--mint);color:var(--ink)}
+  .stats .card:nth-child(4){background:var(--sky);color:var(--ink)}
+  .stats .card:nth-child(5){background:var(--lav);color:var(--ink)}
+  .stats .card:nth-child(6){background:var(--peach);color:var(--ink)}
+  .stats .card .k{color:#3a2f45}
+  .stats .card .v{color:var(--ink)}
+  .panel{border:var(--pix) solid var(--ink);background:var(--panelT);box-shadow:4px 4px 0 var(--shadow);padding:12px 14px}
+  .formgrid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));align-items:end}
+  label{display:block;font-size:15px;color:var(--muted);margin-bottom:4px}
+  input,select,textarea{width:100%;background:var(--inp);color:var(--text);
+    border:var(--pix) solid var(--ink);padding:6px 8px;font-family:"VT323",monospace;
+    font-size:20px;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--lav)}
+  textarea{min-height:90px;resize:vertical}
+  .btn{font-family:"Press Start 2P",monospace;font-size:9px;padding:9px 11px;cursor:pointer;
+    border:var(--pix) solid var(--ink);background:var(--mint);color:var(--ink);
+    box-shadow:3px 3px 0 var(--shadow);letter-spacing:.5px}
+  .btn:active{transform:translate(2px,2px);box-shadow:none}
+  .btn.pink{background:var(--pink)} .btn.sky{background:var(--sky)}
+  .btn.butter{background:var(--butter)} .btn.ghost{background:var(--panel2);color:var(--text)}
+  .btn:disabled{opacity:.5}
+  table{width:100%;border-collapse:collapse;background:var(--panelT);
+    border:var(--pix) solid var(--ink);box-shadow:4px 4px 0 var(--shadow)}
+  td,th{padding:6px 8px;border-bottom:2px dashed var(--line);text-align:left;font-size:18px;vertical-align:top}
+  th{font-family:"Press Start 2P",monospace;font-size:8px;background:var(--panel2);color:var(--muted);
+    letter-spacing:.5px}
+  tr:last-child td{border-bottom:none}
+  .badge{display:inline-block;font-size:14px;padding:0 6px;border:2px solid var(--ink);
+    background:var(--panel2);margin-right:5px;color:var(--text)}
+  .badge.on{background:var(--mint);color:var(--ink)}
+  .badge.off{background:#8f8296;color:#fff}
+  .badge.pink{background:var(--pink);color:var(--ink)}
+  .badge.sky{background:var(--sky);color:var(--ink)}
+  .badge.butter{background:var(--butter);color:var(--ink)}
+  .mono{word-break:break-all;font-size:16px;opacity:.9}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .bars{display:flex;align-items:flex-end;gap:8px;height:150px;padding:12px;
+    border:var(--pix) solid var(--ink);background:var(--panelT);box-shadow:4px 4px 0 var(--shadow)}
+  .bar{flex:1;min-width:22px;display:flex;flex-direction:column;justify-content:flex-end;
+    align-items:center;gap:3px;height:100%}
+  .bar .fill{width:100%;border:3px solid var(--ink);min-height:4px}
+  .bar .lbl{font-size:13px;color:var(--muted)}
+  .empty{border:var(--pix) solid var(--ink);background:var(--panelT);box-shadow:4px 4px 0 var(--shadow);
+    padding:10px 12px;color:var(--muted)}
+  .usebar{display:flex;gap:10px;align-items:center;margin-bottom:6px}
+  .usebar .nm{width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px}
+  .usebar .track{flex:1;height:16px;border:2px solid var(--ink);background:var(--inp)}
+  .usebar .track i{display:block;height:100%;background:var(--lav)}
+  .usebar .num{font-size:15px;color:var(--muted);min-width:110px;text-align:right}
+  footer{max-width:1240px;margin:0 auto;padding:0 20px 30px;font-size:15px;color:var(--muted)}
+  .overlay{position:fixed;inset:0;background:rgba(12,10,16,.88);display:flex;
+    align-items:center;justify-content:center;z-index:20;padding:16px}
+  .loginbox{width:100%;max-width:420px;border:var(--pix) solid var(--ink);
+    background:var(--panelT);box-shadow:6px 6px 0 var(--shadow);padding:18px}
+  .loginbox h1{font-family:"Press Start 2P",monospace;font-size:14px;color:var(--ink);
+    background:var(--pink);border:var(--pix) solid var(--ink);padding:8px 10px;margin:0 0 14px}
+  .err{color:var(--err);font-size:17px;min-height:22px}
+  .out{white-space:pre-wrap;font-size:18px;background:var(--inp);border:3px solid var(--ink);
+    padding:10px;min-height:70px;max-height:340px;overflow:auto}
+  .toast{position:fixed;right:14px;bottom:14px;background:var(--mint);color:var(--ink);
+    border:var(--pix) solid var(--ink);box-shadow:4px 4px 0 var(--shadow);padding:8px 12px;
+    font-family:"Press Start 2P",monospace;font-size:9px;z-index:30}
+</style>
+</head>
+<body>
+<canvas id="bgdeco"></canvas>
+
+<div id="login" class="overlay hidden">
+  <div class="loginbox">
+    <h1>LOGIN ADMIN</h1>
+    <label>Password (sama dengan 9router)</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <div class="err" id="loginerr"></div>
+    <button class="btn" id="loginbtn">MASUK</button>
+  </div>
+</div>
+
+<header>
+  <div class="logo"><svg class="pxlogo" viewBox="0 0 11 7" width="99" height="63" shape-rendering="crispEdges" role="img" aria-label="9R">
+      <g fill="var(--ink)">
+        <rect x="1" y="0" width="1" height="1"/>
+        <rect x="2" y="0" width="1" height="1"/>
+        <rect x="3" y="0" width="1" height="1"/>
+        <rect x="0" y="1" width="1" height="1"/>
+        <rect x="4" y="1" width="1" height="1"/>
+        <rect x="0" y="2" width="1" height="1"/>
+        <rect x="4" y="2" width="1" height="1"/>
+        <rect x="0" y="3" width="1" height="1"/>
+        <rect x="4" y="3" width="1" height="1"/>
+        <rect x="1" y="4" width="1" height="1"/>
+        <rect x="2" y="4" width="1" height="1"/>
+        <rect x="3" y="4" width="1" height="1"/>
+        <rect x="4" y="4" width="1" height="1"/>
+        <rect x="4" y="5" width="1" height="1"/>
+        <rect x="1" y="6" width="1" height="1"/>
+        <rect x="2" y="6" width="1" height="1"/>
+        <rect x="3" y="6" width="1" height="1"/>
+        <rect x="6" y="0" width="1" height="1"/>
+        <rect x="7" y="0" width="1" height="1"/>
+        <rect x="8" y="0" width="1" height="1"/>
+        <rect x="9" y="0" width="1" height="1"/>
+        <rect x="6" y="1" width="1" height="1"/>
+        <rect x="10" y="1" width="1" height="1"/>
+        <rect x="6" y="2" width="1" height="1"/>
+        <rect x="10" y="2" width="1" height="1"/>
+        <rect x="6" y="3" width="1" height="1"/>
+        <rect x="7" y="3" width="1" height="1"/>
+        <rect x="8" y="3" width="1" height="1"/>
+        <rect x="9" y="3" width="1" height="1"/>
+        <rect x="6" y="4" width="1" height="1"/>
+        <rect x="8" y="4" width="1" height="1"/>
+        <rect x="6" y="5" width="1" height="1"/>
+        <rect x="9" y="5" width="1" height="1"/>
+        <rect x="6" y="6" width="1" height="1"/>
+        <rect x="10" y="6" width="1" height="1"/>
+      </g>
+    </svg></div>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="themebtn">TEMA: CREAM</button>
+  <button class="btn ghost" onclick="loadAll()">REFRESH</button>
+  <button class="btn ghost" id="logoutbtn" onclick="logout()">LOGOUT</button>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="dash">DASHBOARD</button>
+  <button class="tab" data-tab="providers">PROVIDERS</button>
+  <button class="tab" data-tab="combos">COMBOS</button>
+  <button class="tab" data-tab="keys">API KEYS</button>
+  <button class="tab" data-tab="quota">QUOTA</button>
+  <button class="tab" data-tab="logs">LOGS</button>
+  <button class="tab" data-tab="bridge">BRIDGE</button>
+  <button class="tab" data-tab="security">SECURITY</button>
+  <button class="tab" data-tab="cli">CLI TOOLS</button>
+  <button class="tab" data-tab="features">FITUR</button>
+  <button class="tab" data-tab="playground">PLAYGROUND</button>
+</nav>
+
+<main>
+  <section id="tab-dash" class="tabpane">
+    <div class="grid stats" id="stats"></div>
+    <h2>USAGE 7 HARI</h2>
+    <div id="usage"></div>
+    <h2>TOP MODEL</h2>
+    <div id="bymodel"></div>
+  </section>
+
+  <section id="tab-providers" class="tabpane hidden">
+    <h2>TAMBAH PROVIDER (openai-compatible)</h2>
+    <form class="panel formgrid" id="f-prov">
+      <div><label>Nama</label><input name="name" placeholder="Lyber" required></div>
+      <div><label>Prefix</label><input name="prefix" placeholder="lb"></div>
+      <div><label>Base URL</label><input name="baseUrl" placeholder="https://api.example.com/v1" required></div>
+      <div><label>Default model</label><input name="model" placeholder="deepseek-v4" required></div>
+      <div><label>API Key</label><input name="apiKey" type="password" placeholder="sk-..."></div>
+      <div><button class="btn" type="submit">SIMPAN</button></div>
+    </form>
+    <h2>DAFTAR PROVIDER</h2>
+    <div id="plist"></div>
+  </section>
+
+  <section id="tab-combos" class="tabpane hidden">
+    <h2>BUAT COMBO (failover / round-robin)</h2>
+    <form class="panel formgrid" id="f-combo">
+      <div><label>Nama combo</label><input name="name" placeholder="fast" required></div>
+      <div><label>Kind</label>
+        <select name="kind"><option value="fallback">fallback</option><option value="round-robin">round-robin</option></select>
+      </div>
+      <div style="grid-column:span 2"><label>Models (pisah koma, urut prioritas)</label>
+        <input name="models" placeholder="lb/model-a, lb/model-b" required></div>
+      <div><button class="btn" type="submit">SIMPAN</button></div>
+    </form>
+    <h2>DAFTAR COMBO</h2>
+    <div id="clist"></div>
+  </section>
+
+  <section id="tab-keys" class="tabpane hidden">
+    <h2>BUAT API KEY</h2>
+    <form class="panel formgrid" id="f-key">
+      <div><label>Nama key</label><input name="name" placeholder="bot-1" required></div>
+      <div><button class="btn" type="submit">BUAT</button></div>
+    </form>
+    <div id="newkey"></div>
+    <h2>DAFTAR KEY</h2>
+    <div id="klist"></div>
+  </section>
+
+  <section id="tab-logs" class="tabpane hidden">
+    <h2>REQUEST LOG (60 terakhir)</h2>
+    <div id="llist"></div>
+  </section>
+
+  <section id="tab-bridge" class="tabpane hidden">
+    <h2>AUTO BRIDGE</h2>
+    <div class="panel" id="bridgebox">…</div>
+  </section>
+
+  <section id="tab-security" class="tabpane hidden">
+    <h2>SECURITY HARDENING</h2>
+    <div id="seclist"></div>
+  </section>
+
+  <section id="tab-quota" class="tabpane hidden">
+    <h2>QUOTA &amp; BIAYA PER API KEY</h2>
+    <div class="panel" id="quotabox"></div>
+    <h2>PRICING (USD / 1J TOKEN)</h2>
+    <div class="panel">
+      <input id="pr-model" placeholder="model (kosong = default)" style="width:220px">
+      <input id="pr-in" placeholder="input" style="width:90px">
+      <input id="pr-out" placeholder="output" style="width:90px">
+      <button onclick="savePricing()">SIMPAN</button>
+      <div id="pricingbox" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <section id="tab-cli" class="tabpane hidden">
+    <h2>CLI TOOLS AUTO-CONFIG</h2>
+    <div class="panel">
+      <input id="cli-model" placeholder="model default (opsional)" style="width:220px">
+      <div id="clibox" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <section id="tab-features" class="tabpane hidden">
+    <h2>FITUR r9</h2>
+    <div id="featlist"></div>
+  </section>
+
+  <section id="tab-playground" class="tabpane hidden">
+    <h2>PLAYGROUND</h2>
+    <div class="panel">
+      <div class="row" style="margin-bottom:8px">
+        <select id="pg-model" style="max-width:320px"></select>
+        <select id="pg-fmt" style="max-width:220px">
+          <option value="/v1/chat/completions">openai</option>
+          <option value="/v1/messages">anthropic</option>
+        </select>
+        <input id="pg-key" placeholder="API key (opsional)" style="max-width:280px" autocomplete="off">
+        <button class="btn" id="pg-send">KIRIM</button>
+      </div>
+      <label>Pesan</label>
+      <textarea id="pg-msg">halo, tes r9</textarea>
+      <div class="err" id="pg-err"></div>
+      <label>Output</label>
+      <div class="out" id="pg-out"></div>
+    </div>
+  </section>
+</main>
+<footer>9r v<span id="ver">…</span> · single-binary Rust · data: <span id="datadir">-</span></footer>
+
+<script>
+let token = localStorage.getItem('r9_token') || '';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = n => (n ?? 0).toLocaleString('id-ID');
+const uptime = s => { const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60); return (d?d+'d ':'')+h+'h '+m+'m'; };
+
+function toast(msg){
+  const t=document.createElement('div'); t.className='toast'; t.textContent=msg;
+  document.body.appendChild(t); setTimeout(()=>t.remove(), 2200);
+}
+
+let theme = localStorage.getItem('r9_theme') || 'cream';
+function applyTheme(){
+  document.documentElement.dataset.theme = theme;
+  const b = document.getElementById('themebtn');
+  if(b) b.textContent = theme === 'cream' ? 'TEMA: CREAM' : 'TEMA: GELAP';
+}
+document.getElementById('themebtn').onclick = () => {
+  theme = theme === 'cream' ? 'dark' : 'cream';
+  localStorage.setItem('r9_theme', theme);
+  applyTheme();
+};
+applyTheme();
+
+async function api(path, opts={}){
+  const h = Object.assign({}, opts.headers||{});
+  if(token) h['Authorization'] = 'Bearer ' + token;
+  if(opts.body && !h['Content-Type']) h['Content-Type'] = 'application/json';
+  const res = await fetch(path, Object.assign({}, opts, {headers:h}));
+  if(res.status === 401){ showLogin(); throw new Error('login required'); }
+  const txt = await res.text();
+  let data; try{ data = JSON.parse(txt); }catch(e){ data = {raw: txt}; }
+  if(!res.ok) throw new Error((data.error && data.error.message) || data.message || ('HTTP ' + res.status));
+  return data;
+}
+
+function showLogin(){ $('#login').classList.remove('hidden'); }
+function logout(){
+  try{ if(token) fetch('/api/logout', {method:'POST', headers:{Authorization:'Bearer '+token}}); }catch(e){}
+  token=''; localStorage.removeItem('r9_token'); showLogin();
+}
+
+async function doLogin(){
+  const pw = $('#pw').value;
+  $('#loginerr').textContent = '';
+  try{
+    const r = await fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:pw})});
+    const d = await r.json();
+    if(!r.ok) throw new Error((d.error&&d.error.message)||'gagal');
+    token = d.token; localStorage.setItem('r9_token', token);
+    $('#login').classList.add('hidden');
+    await loadAll();
+  }catch(e){ $('#loginerr').textContent = e.message; }
+}
+$('#loginbtn').onclick = doLogin;
+$('#pw').addEventListener('keydown', e => { if(e.key === 'Enter') doLogin(); });
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.tabpane').forEach(p => p.classList.add('hidden'));
+    $('#tab-' + btn.dataset.tab).classList.remove('hidden');
+    loadTab(btn.dataset.tab);
+  };
+});
+
+async function loadTab(name){
+  try{
+    if(name === 'dash') await loadDash();
+    else if(name === 'providers') await loadProviders();
+    else if(name === 'combos') await loadCombos();
+    else if(name === 'keys') await loadKeys();
+    else if(name === 'logs') await loadLogs();
+    else if(name === 'bridge') await loadBridge();
+    else if(name === 'security') await loadSecurity();
+    else if(name === 'quota') await loadQuota();
+    else if(name === 'cli') await loadCli();
+    else if(name === 'features') await loadFeatures();
+    else if(name === 'playground') await loadPlayground();
+  }catch(e){ toast(e.message); }
+}
+
+async function loadAll(){
+  try{
+    const active = document.querySelector('.tab.active');
+    await loadTab(active ? active.dataset.tab : 'dash');
+  }catch(e){ /* login tampil */ }
+}
+
+async function loadDash(){
+  const st = await api('/api/status');
+  $('#ver').textContent = 'v' + st.version;
+  $('#datadir').textContent = st.data_dir;
+  const u = st.usage.totals;
+  $('#stats').innerHTML = `
+    <div class="card"><div class="k">UPTIME</div><div class="v">${uptime(st.uptime_s)}</div></div>
+    <div class="card"><div class="k">PROVIDERS</div><div class="v">${st.providers}</div></div>
+    <div class="card"><div class="k">API KEYS</div><div class="v">${st.keys}</div></div>
+    <div class="card"><div class="k">COMBOS</div><div class="v">${st.combos}</div></div>
+    <div class="card"><div class="k">REQUESTS 7D</div><div class="v">${fmt(u.requests)}</div></div>
+    <div class="card"><div class="k">TOKENS 7D</div><div class="v">${fmt((u.promptTokens||0)+(u.completionTokens||0))}</div></div>`;
+
+  const days = (st.usage.days || []).slice(0, 14).reverse();
+  const max = Math.max(1, ...days.map(d => d.requests));
+  const cols = ['var(--pink)','var(--peach)','var(--butter)','var(--mint)','var(--sky)','var(--lav)'];
+  $('#usage').innerHTML = days.length
+    ? `<div class="bars">` + days.map((d,i) => `
+      <div class="bar" title="${esc(d.date)}">
+        <div class="fill" style="height:${Math.max(4, d.requests/max*100)}%;background:${cols[i%6]}"></div>
+        <div class="lbl">${esc((d.date||'').slice(5))}</div>
+        <div class="lbl">${d.requests}</div>
+      </div>`).join('') + `</div>`
+    : '<div class="empty">Belum ada usage.</div>';
+
+  const bm = st.usage.byModel || [];
+  const bmax = Math.max(1, ...bm.map(m => m.requests));
+  $('#bymodel').innerHTML = bm.length
+    ? bm.map((m,i) => `<div class="usebar">
+        <div class="nm" title="${esc(m.model)}">${esc(m.model || '(unknown)')}</div>
+        <div class="track"><i style="width:${Math.max(3, m.requests/bmax*100)}%;background:${cols[i%6]}"></i></div>
+        <div class="num">${m.requests} req · ${fmt(m.promptTokens + m.completionTokens)} tok</div>
+      </div>`).join('')
+    : '<div class="empty">Belum ada data model.</div>';
+}
+
+async function loadProviders(){
+  const p = await api('/api/providers');
+  $('#plist').innerHTML = p.providers.length
+    ? `<table><tr><th>NAMA</th><th>PREFIX</th><th>MODEL</th><th>BASE URL</th><th>KEY</th><th>AKSI</th></tr>
+      ${p.providers.map(c => `<tr>
+        <td><span class="badge ${c.active?'on':'off'}">${c.active?'ON':'OFF'}</span>${esc(c.name)}</td>
+        <td>${esc(c.prefix||'-')}/</td>
+        <td class="mono">${esc(c.model||'-')}</td>
+        <td class="mono">${esc(c.baseUrl||'-')}</td>
+        <td class="mono">${esc(c.key)}</td>
+        <td><button class="btn sky" onclick="testProv('${esc(c.id)}', this)">TEST</button>
+            <button class="btn pink" onclick="delProv('${esc(c.id)}')">HAPUS</button></td>
+      </tr>`).join('')}</table>`
+    : '<div class="empty">Belum ada provider.</div>';
+}
+
+async function testProv(id, btn){
+  btn.disabled = true; btn.textContent = '...';
+  try{
+    const r = await api('/api/providers/' + id + '/test', {method:'POST'});
+    toast(r.ok ? ('OK ' + r.status + ' · ' + r.ms + 'ms') : ('FAIL ' + (r.status || r.error)));
+  }catch(e){ toast(e.message); }
+  btn.disabled = false; btn.textContent = 'TEST';
+}
+async function delProv(id){
+  if(!confirm('Hapus provider ini?')) return;
+  await api('/api/providers/' + id, {method:'DELETE'}); toast('terhapus'); loadProviders();
+}
+
+$('#f-prov').onsubmit = async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  try{
+    await api('/api/providers', {method:'POST', body: JSON.stringify(Object.fromEntries(f))});
+    toast('provider ditambah'); e.target.reset(); loadProviders();
+  }catch(err){ toast(err.message); }
+};
+
+async function loadCombos(){
+  const c = await api('/api/combos');
+  $('#clist').innerHTML = c.combos.length
+    ? `<table><tr><th>NAMA</th><th>KIND</th><th>MODELS</th><th>AKSI</th></tr>
+      ${c.combos.map(x => `<tr>
+        <td>${esc(x.name)}</td><td><span class="badge butter">${esc(x.kind)}</span></td>
+        <td class="mono">${esc(JSON.stringify(x.models))}</td>
+        <td><button class="btn pink" onclick="delCombo('${esc(x.name)}')">HAPUS</button></td>
+      </tr>`).join('')}</table>`
+    : '<div class="empty">Belum ada combo.</div>';
+}
+async function delCombo(name){
+  if(!confirm('Hapus combo ' + name + '?')) return;
+  await api('/api/combos/' + encodeURIComponent(name), {method:'DELETE'}); toast('terhapus'); loadCombos();
+}
+$('#f-combo').onsubmit = async e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  try{
+    await api('/api/combos', {method:'POST', body: JSON.stringify(f)});
+    toast('combo disimpan'); e.target.reset(); loadCombos();
+  }catch(err){ toast(err.message); }
+};
+
+async function loadKeys(){
+  const k = await api('/api/keys');
+  $('#klist').innerHTML = k.keys.length
+    ? `<table><tr><th>NAMA</th><th>KEY</th><th>AKSI</th></tr>
+      ${k.keys.map(x => `<tr><td>${esc(x.name)}</td><td class="mono">${esc(x.key)}</td>
+        <td><button class="btn pink" onclick="delKey('${esc(x.id)}')">HAPUS</button></td></tr>`).join('')}</table>`
+    : '<div class="empty">Belum ada API key.</div>';
+}
+async function delKey(id){
+  if(!confirm('Hapus key ini?')) return;
+  await api('/api/keys/' + id, {method:'DELETE'}); toast('terhapus'); loadKeys();
+}
+$('#f-key').onsubmit = async e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  try{
+    const r = await api('/api/keys', {method:'POST', body: JSON.stringify(f)});
+    $('#newkey').innerHTML = `<div class="panel" style="margin-top:10px">KEY BARU: <span class="mono">${esc(r.key.key)}</span></div>`;
+    e.target.reset(); loadKeys();
+  }catch(err){ toast(err.message); }
+};
+
+async function loadLogs(){
+  const l = await api('/api/logs?limit=60');
+  $('#llist').innerHTML = l.logs.length
+    ? `<table><tr><th>WAKTU</th><th>ENDPOINT</th><th>MODEL</th><th>STATUS</th><th>TOKENS</th></tr>
+      ${l.logs.map(x => `<tr>
+        <td class="mono">${esc((x.timestamp||'').slice(5,19).replace('T',' '))}</td>
+        <td>${esc(x.endpoint||'-')}</td>
+        <td class="mono">${esc(x.model||'-')}</td>
+        <td><span class="badge ${String(x.status).includes('200')?'on':'off'}">${esc(x.status||'-')}</span></td>
+        <td>${x.promptTokens} → ${x.completionTokens}</td>
+      </tr>`).join('')}</table>`
+    : '<div class="empty">Belum ada log.</div>';
+}
+
+async function loadBridge(){
+  const b = await api('/api/bridge');
+  const on = b.config && b.config.enabled !== false;
+  $('#bridgebox').innerHTML = `
+    <div class="row" style="margin-bottom:10px">
+      <span class="badge ${on?'on':'off'}">${on?'AKTIF':'OFF'}</span>
+      <button class="btn" onclick="toggleBridge(${on?false:true})">${on?'MATIKAN':'AKTIFKAN'}</button>
+      <span class="pill">auto-detect format request → route ke translator yang pas</span>
+    </div>
+    <div style="margin-bottom:8px"><b>Agent terdeteksi dari User-Agent:</b><br>
+      ${b.agents.map(a => `<span class="badge lav">${esc(a)}</span>`).join('')}</div>
+    <div style="margin-bottom:8px"><b>Protocol:</b><br>
+      ${b.protocols.map(a => `<span class="badge sky">${esc(a)}</span>`).join('')}</div>
+    <div><b>Endpoint:</b><br>${Object.entries(b.endpoints).map(([k,v]) => `<div class="mono">${esc(k)} → ${esc(v)}</div>`).join('')}</div>
+    <div style="margin-top:8px" class="pill">Response header <b>x-r9-bridge</b> = agent→format yang dipakai.</div>`;
+}
+async function toggleBridge(enabled){
+  try{ await api('/api/bridge', {method:'POST', body: JSON.stringify({enabled})}); toast(enabled?'bridge ON':'bridge OFF'); loadBridge(); }
+  catch(e){ toast(e.message); }
+}
+
+async function loadQuota(){
+  const d = await api('/api/quota');
+  $('#quotabox').innerHTML = `<table><tr><th>KEY</th><th>PERIOD</th><th>USED</th><th>LIMIT REQ</th><th>LIMIT TOKEN</th><th></th></tr>` +
+    d.keys.map(k => `<tr data-id="${esc(k.keyId)}"><td>${esc(k.name)}<div class="mono">${esc(k.masked)}</div></td>
+      <td><select class="q-period">${['day','month','total'].map(p => `<option ${p===k.period?'selected':''}>${p}</option>`).join('')}</select></td>
+      <td class="mono">${k.used.requests} req / ${k.used.tokens} tok / $${k.used.cost}</td>
+      <td><input class="q-req" style="width:70px" value="${k.limit_requests}"></td>
+      <td><input class="q-tok" style="width:90px" value="${k.limit_tokens}"></td>
+      <td><button onclick="saveQuota(this)">SET</button> <button onclick="delQuota('${esc(k.keyId)}')">X</button></td></tr>`).join('') + `</table>`;
+  const p = await api('/api/pricing');
+  const def = p.default || {input:0, output:0};
+  $('#pricingbox').innerHTML = `<div class="mono">default: in ${esc(def.input)} / out ${esc(def.output)}</div>` +
+    Object.entries(p.models||{}).map(([m,v]) => `<div class="mono">${esc(m)}: in ${esc(v.input)} / out ${esc(v.output)}</div>`).join('');
+}
+
+async function saveQuota(btn){
+  const tr = btn.closest('tr');
+  const body = {key_id: tr.dataset.id, period: tr.querySelector('.q-period').value,
+    limit_requests: Number(tr.querySelector('.q-req').value)||0,
+    limit_tokens: Number(tr.querySelector('.q-tok').value)||0};
+  await api('/api/quota', {method:'POST', body: JSON.stringify(body)});
+  loadQuota();
+}
+
+async function delQuota(id){
+  await api('/api/quota/'+id, {method:'DELETE'});
+  loadQuota();
+}
+
+async function savePricing(){
+  await api('/api/pricing', {method:'POST', body: JSON.stringify({
+    model: $('#pr-model').value.trim(), input: Number($('#pr-in').value)||0, output: Number($('#pr-out').value)||0})});
+  loadQuota();
+}
+
+async function loadCli(){
+  const d = await api('/api/cli-tools');
+  $('#clibox').innerHTML = `<div class="pill">base: ${esc(d.base)}</div>` +
+    `<table><tr><th>TOOL</th><th>PATH</th><th>STATUS</th><th></th></tr>` +
+    d.tools.map(t => `<tr><td>${esc(t.label)}<div class="mono">${esc(t.id)}</div></td><td class="mono">${esc(t.path)}</td>
+      <td><span class="badge ${t.configured?'on':'off'}">${t.configured?'ACTIVE':'OFF'}</span></td>
+      <td><button onclick="applyCli('${esc(t.id)}')">APPLY</button> <button onclick="removeCli('${esc(t.id)}')">HAPUS</button></td></tr>`).join('') + `</table>`;
+}
+
+async function applyCli(id){
+  await api('/api/cli-tools/'+id, {method:'POST', body: JSON.stringify({model: ($('#cli-model')||{}).value||''})});
+  loadCli();
+}
+
+async function removeCli(id){
+  await api('/api/cli-tools/'+id, {method:'DELETE'});
+  loadCli();
+}
+
+async function loadSecurity(){
+  const d = await api('/api/security');
+  $('#seclist').innerHTML = `<table><tr><th>STATUS</th><th>ITEM</th><th>DETAIL</th></tr>` +
+    d.items.map(x => `<tr><td><span class="badge ${x.ok?'on':'off'}">${x.ok?'OK':'INFO'}</span></td>
+      <td>${esc(x.label)}</td><td class="mono">${esc(x.detail)}</td></tr>`).join('') + `</table>`;
+}
+
+async function loadFeatures(){
+  const d = await api('/api/features');
+  $('#featlist').innerHTML = `<div class="pill" style="margin-bottom:6px">r9 v${esc(d.version)} · single-binary Rust</div>` +
+    d.groups.map(g => `<h2>${esc(g.name.toUpperCase())}</h2>
+      <div class="panel"><ul style="margin:0;padding-left:22px">${g.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`).join('');
+}
+
+async function loadPlayground(){
+  $('#pg-key').value = localStorage.getItem('r9_pgkey') || '';
+  const m = await api('/api/models');
+  const sel = $('#pg-model');
+  const cur = sel.value;
+  sel.innerHTML = m.data.map(x => `<option value="${esc(x.id)}">${esc(x.id)}</option>`).join('');
+  if(cur) sel.value = cur;
+}
+$('#pg-send').onclick = async () => {
+  $('#pg-err').textContent = ''; $('#pg-out').textContent = '...';
+  const model = $('#pg-model').value, fmtn = $('#pg-fmt').value, msg = $('#pg-msg').value;
+  const useKey = ($('#pg-key').value || '').trim();
+  localStorage.setItem('r9_pgkey', useKey);
+  const hdrs = useKey ? {authorization: 'Bearer ' + useKey} : {};
+  const body = fmtn === '/v1/messages'
+    ? {model, max_tokens: 200, messages: [{role:'user', content: msg}]}
+    : {model, stream: false, messages: [{role:'user', content: msg}]};
+  try{
+    const r = await api(fmtn, {method:'POST', body: JSON.stringify(body), headers: hdrs});
+    $('#pg-out').textContent = fmtn === '/v1/messages'
+      ? (r.content||[]).map(c => c.text || JSON.stringify(c)).join('\n')
+      : (r.choices && r.choices[0] && r.choices[0].message ? r.choices[0].message.content : JSON.stringify(r, null, 2));
+  }catch(e){ $('#pg-err').textContent = e.message; $('#pg-out').textContent = ''; }
+};
+
+// ---- background: bintang (dark) / burung kecil (cream) ----
+const bgc = document.getElementById('bgdeco');
+const bctx = bgc.getContext('2d');
+let decoTheme = null, decoStars = [], decoBirds = [];
+function decoResize(){ bgc.width = window.innerWidth; bgc.height = window.innerHeight; }
+function decoInit(){
+  decoResize();
+  decoStars = Array.from({length: 110}, () => ({
+    x: Math.random()*bgc.width, y: Math.random()*bgc.height,
+    s: Math.random() < 0.25 ? 2 : 1, p: Math.random()*6.283, v: 0.6 + Math.random()*1.2
+  }));
+  decoBirds = Array.from({length: 12}, () => ({
+    x: Math.random()*bgc.width, y: 40 + Math.random()*(bgc.height - 80),
+    vx: 10 + Math.random()*22, s: 5 + Math.random()*6,
+    p: Math.random()*6.283, ph: Math.random()*6.283
+  }));
+  decoTheme = document.documentElement.dataset.theme || 'cream';
+}
+function decoFrame(ts){
+  const th = document.documentElement.dataset.theme || 'cream';
+  if(th !== decoTheme) decoInit();
+  const t = ts / 1000;
+  bctx.clearRect(0, 0, bgc.width, bgc.height);
+  if(th === 'dark'){
+    for(const st of decoStars){
+      const a = 0.18 + 0.62 * Math.abs(Math.sin(t * st.v + st.p));
+      bctx.fillStyle = 'rgba(236,230,246,' + a.toFixed(2) + ')';
+      bctx.fillRect(st.x, st.y, st.s, st.s);
+    }
+  } else {
+    bctx.strokeStyle = 'rgba(58,48,70,.38)';
+    bctx.lineWidth = 1.5;
+    bctx.lineCap = 'round';
+    for(const b of decoBirds){
+      b.x += b.vx * 0.016;
+      if(b.x > bgc.width + 40){
+        b.x = -40;
+        b.y = 40 + Math.random() * (bgc.height - 80);
+      }
+      const y = b.y + Math.sin(t * 0.7 + b.p) * 5;
+      const flap = (Math.sin(t * 7 + b.ph) * 0.55 + 0.25) * b.s;
+      bctx.beginPath();
+      bctx.moveTo(b.x - b.s, y - flap);
+      bctx.quadraticCurveTo(b.x - b.s * 0.4, y - b.s * 0.15, b.x, y + b.s * 0.12);
+      bctx.quadraticCurveTo(b.x + b.s * 0.4, y - b.s * 0.15, b.x + b.s, y - flap);
+      bctx.stroke();
+    }
+  }
+  requestAnimationFrame(decoFrame);
+}
+window.addEventListener('resize', decoResize);
+decoInit();
+requestAnimationFrame(decoFrame);
+
+loadAll();
+</script>
+</body>
+</html>

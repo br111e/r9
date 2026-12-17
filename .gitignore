@@ -1,0 +1,7 @@
+/target
+*.db
+*.sqlite
+*.sqlite-*
+*.log
+.env
+*.r9bak
