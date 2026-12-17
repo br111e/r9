@@ -50,6 +50,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/security", get(api_security))
         .route("/api/features", get(api_features))
         .merge(crate::pro::router())
+        .merge(crate::fast::router())
         .route("/v1/models", get(models).post(models))
         .route("/v1/chat/completions", post(chat))
         .route("/v1/messages", post(messages))
@@ -83,8 +84,7 @@ pub(crate) fn json_error(code: u16, msg: &str) -> Response {
 
 /// Ok(None) = open / session auth (no api key id), Ok(Some(id)) = valid api key.
 pub(crate) fn require_key(st: &AppState, headers: &HeaderMap) -> Result<Option<String>, Response> {
-    let keys = st.db.api_keys();
-    if keys.is_empty() {
+    if st.db.keys_count() == 0 {
         if std::env::var("R9_ALLOW_OPEN").ok().as_deref() == Some("1") {
             return Ok(None);
         }
@@ -104,13 +104,16 @@ pub(crate) fn require_key(st: &AppState, headers: &HeaderMap) -> Result<Option<S
                 .map(|s| s.trim().to_string())
         });
     if let Some(ref k) = given {
-        if let Some(row) = keys.iter().find(|x| ct_eq(x.key.as_bytes(), k.as_bytes())) {
-            if let Some(resp) = crate::pro::quota_exceeded(st, row) {
+        if let Some(row) = st.db.lookup_key(k) {
+            if let Some(resp) = crate::pro::quota_exceeded(st, &row) {
+                return Err(resp);
+            }
+            if let Some(resp) = crate::fast::rpm_check(st, &row.id) {
                 return Err(resp);
             }
             return Ok(Some(row.id.clone()));
         }
-        if !k.is_empty() && st.sessions.lock().unwrap().contains_key(k.as_str()) {
+        if !k.is_empty() && valid_session(st, headers) {
             return Ok(None);
         }
     }
@@ -753,6 +756,28 @@ pub(crate) async fn handle_chat(
         }
     }
 
+    let hc_started = std::time::Instant::now();
+    st.metric_req();
+    let cache_ck = if want_stream {
+        None
+    } else {
+        Some(crate::fast::cache_key(api_key, &model_req, &payload))
+    };
+    if let Some(ck) = &cache_ck {
+        if let Some(v) = st.cache_get(ck) {
+            st.db.record_usage("cache", &model_req, "", api_key, endpoint, 0, 0, 0.0, "cache");
+            let mut resp = match &mode {
+                OutMode::OpenAI => Json(v).into_response(),
+                OutMode::Anthropic(m) => Json(translate::openai_to_anthropic(&v, m)).into_response(),
+                OutMode::Responses(m) => Json(translate::openai_to_responses(&v, m)).into_response(),
+                OutMode::Gemini(m) => Json(translate::openai_to_gemini(&v, m)).into_response(),
+            };
+            resp.headers_mut()
+                .insert("x-r9-cache", HeaderValue::from_static("hit"));
+            return resp;
+        }
+    }
+
     let cands = routing::candidates(&st.db, &model_req);
     if cands.is_empty() {
         return json_error(400, &format!("no provider for model '{}'", model_req));
@@ -886,26 +911,34 @@ pub(crate) async fn handle_chat(
             cost,
             "200",
         );
-        return match &mode {
+        st.metric_latency(
+            &t.conn.provider,
+            hc_started.elapsed().as_secs_f64() * 1000.0,
+            true,
+        );
+        let val = parsed.unwrap_or_else(|| json!({}));
+        if let Some(ck) = &cache_ck {
+            if val.is_object() {
+                st.cache_put(ck.clone(), val.clone());
+            }
+        }
+        let mut resp = match &mode {
             OutMode::OpenAI => Response::builder()
                 .status(200)
                 .header("content-type", "application/json")
                 .body(Body::from(text))
                 .unwrap_or_else(|_| json_error(500, "body error")),
-            OutMode::Anthropic(m) => {
-                let v = parsed.unwrap_or(json!({}));
-                Json(translate::openai_to_anthropic(&v, m)).into_response()
-            }
-            OutMode::Responses(m) => {
-                let v = parsed.unwrap_or(json!({}));
-                Json(translate::openai_to_responses(&v, m)).into_response()
-            }
-            OutMode::Gemini(m) => {
-                let v = parsed.unwrap_or(json!({}));
-                Json(translate::openai_to_gemini(&v, m)).into_response()
-            }
+            OutMode::Anthropic(m) => Json(translate::openai_to_anthropic(&val, m)).into_response(),
+            OutMode::Responses(m) => Json(translate::openai_to_responses(&val, m)).into_response(),
+            OutMode::Gemini(m) => Json(translate::openai_to_gemini(&val, m)).into_response(),
         };
+        if cache_ck.is_some() {
+            resp.headers_mut()
+                .insert("x-r9-cache", HeaderValue::from_static("miss"));
+        }
+        return resp;
     }
+    st.metric_latency("error", hc_started.elapsed().as_secs_f64() * 1000.0, false);
     json_error(502, &last_err)
 }
 
@@ -1110,6 +1143,14 @@ async fn api_features() -> Json<Value> {
     Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "groups": [
+            {"name":"Performa & Kontrol (v0.3.0)","items":[
+                "Response cache LRU + TTL in-memory (non-stream, lintas format, header x-r9-cache hit/miss)",
+                "Rate limit per API key (RPM sliding window 60s, 429 rate_limit_error)",
+                "Metrics: RSS, DB size, uptime, requests, error rate, EMA latency global + per provider",
+                "Auto-discover model dari upstream provider (GET /api/providers/{id}/models)",
+                "/api/cache GET/POST, /api/cache/clear, /api/ratelimit GET/POST/DELETE, /api/metrics",
+                "Hot-path: lookup API key tanpa clone seluruh list (snapshot Arc + ct_eq)",
+                "Session token di /v1 kini cek TTL + pw_tag (valid_session)"]},
             {"name":"Routing","items":[
                 "Provider openai-compatible + prefix routing (xx/model)",
                 "Combo fallback (urutan prioritas)",

@@ -196,6 +196,7 @@
   <button class="tab" data-tab="security">SECURITY</button>
   <button class="tab" data-tab="cli">CLI TOOLS</button>
   <button class="tab" data-tab="features">FITUR</button>
+  <button class="tab" data-tab="metrics">METRIK</button>
   <button class="tab" data-tab="playground">PLAYGROUND</button>
 </nav>
 
@@ -287,6 +288,24 @@
   <section id="tab-features" class="tabpane hidden">
     <h2>FITUR r9</h2>
     <div id="featlist"></div>
+  </section>
+
+  <section id="tab-metrics" class="tabpane hidden">
+    <h2>METRIK &amp; PERFORMA</h2>
+    <div class="panel" id="metricsbox">…</div>
+    <h2>RESPONSE CACHE (LRU + TTL)</h2>
+    <div class="panel">
+      <div class="row">
+        <label class="pill"><input type="checkbox" id="c-enabled"> enabled</label>
+        <input id="c-ttl" placeholder="ttl detik" style="width:110px">
+        <input id="c-max" placeholder="max entries" style="width:110px">
+        <button onclick="saveCache()">SIMPAN</button>
+        <button onclick="clearCache()">CLEAR</button>
+      </div>
+      <div class="mono" style="margin-top:6px">Cache hanya untuk request non-stream (OpenAI/Anthropic/Responses/Gemini). Key = api key + model + payload.</div>
+    </div>
+    <h2>RATE LIMIT PER KEY (REQUEST / MENIT)</h2>
+    <div class="panel" id="rpmbox">…</div>
   </section>
 
   <section id="tab-playground" class="tabpane hidden">
@@ -391,6 +410,7 @@ async function loadTab(name){
     else if(name === 'quota') await loadQuota();
     else if(name === 'cli') await loadCli();
     else if(name === 'features') await loadFeatures();
+    else if(name === 'metrics') await loadMetrics();
     else if(name === 'playground') await loadPlayground();
   }catch(e){ toast(e.message); }
 }
@@ -557,14 +577,58 @@ async function toggleBridge(enabled){
   catch(e){ toast(e.message); }
 }
 
+async function loadMetrics(){
+  const m = await api('/api/metrics');
+  const c = m.cache || {};
+  const prov = Object.entries(m.providerLatencyMs || {}).map(([k,v]) => `<tr><td>${esc(k)}</td><td class="mono">${v} ms</td></tr>`).join('');
+  $('#metricsbox').innerHTML = `<table>
+    <tr><th>VERSION</th><td class="mono">${esc(m.version)}</td></tr>
+    <tr><th>UPTIME</th><td class="mono">${m.uptimeSecs}s</td></tr>
+    <tr><th>RSS</th><td class="mono">${(m.rssBytes/1048576).toFixed(1)} MB</td></tr>
+    <tr><th>DB SIZE</th><td class="mono">${(m.dbBytes/1024).toFixed(0)} KB</td></tr>
+    <tr><th>REQUESTS</th><td class="mono">${m.requests} (error ${m.errors}, ${m.errorRatePct}%)</td></tr>
+    <tr><th>EMA LATENCY</th><td class="mono">${m.emaLatencyMs} ms</td></tr>
+    <tr><th>CACHE</th><td class="mono">${c.enabled?'ON':'OFF'} · ${c.entries}/${c.maxEntries} entries · hit ${c.hits} / miss ${c.misses} (${c.hitRatePct}%)</td></tr>
+  </table>
+  <h2 style="margin-top:10px">LATENCY PER PROVIDER (EMA)</h2>
+  <table>${prov || '<tr><td class="mono">belum ada data</td></tr>'}</table>`;
+  $('#c-enabled').checked = !!c.enabled;
+  $('#c-ttl').value = c.ttlSecs;
+  $('#c-max').value = c.maxEntries;
+  const rl = await api('/api/ratelimit');
+  $('#rpmbox').innerHTML = `<table><tr><th>KEY</th><th>NAME</th><th>RPM</th><th></th></tr>` +
+    (rl.keys || []).map(k => `<tr data-id="${esc(k.keyId)}"><td class="mono">${esc(k.keyId.slice(0,8))}…</td><td>${esc(k.name)}</td>
+      <td><input class="rpm-in" style="width:70px" value="${k.rpm}"></td>
+      <td><button onclick="saveRpm(this)">SET</button></td></tr>`).join('') + `</table>`;
+}
+
+async function saveCache(){
+  await api('/api/cache', {method:'POST', body: JSON.stringify({
+    enabled: $('#c-enabled').checked, ttl_secs: Number($('#c-ttl').value)||60, max_entries: Number($('#c-max').value)||256})});
+  loadMetrics();
+}
+
+async function clearCache(){
+  await api('/api/cache/clear', {method:'POST'});
+  loadMetrics();
+}
+
+async function saveRpm(btn){
+  const tr = btn.closest('tr');
+  await api('/api/ratelimit', {method:'POST', body: JSON.stringify({key_id: tr.dataset.id, rpm: Number(tr.querySelector('.rpm-in').value)||0})});
+  loadMetrics();
+}
+
 async function loadQuota(){
   const d = await api('/api/quota');
-  $('#quotabox').innerHTML = `<table><tr><th>KEY</th><th>PERIOD</th><th>USED</th><th>LIMIT REQ</th><th>LIMIT TOKEN</th><th></th></tr>` +
+  const rl = await api('/api/ratelimit');
+  $('#quotabox').innerHTML = `<table><tr><th>KEY</th><th>PERIOD</th><th>USED</th><th>LIMIT REQ</th><th>LIMIT TOKEN</th><th>RPM</th><th></th></tr>` +
     d.keys.map(k => `<tr data-id="${esc(k.keyId)}"><td>${esc(k.name)}<div class="mono">${esc(k.masked)}</div></td>
       <td><select class="q-period">${['day','month','total'].map(p => `<option ${p===k.period?'selected':''}>${p}</option>`).join('')}</select></td>
       <td class="mono">${k.used.requests} req / ${k.used.tokens} tok / $${k.used.cost}</td>
       <td><input class="q-req" style="width:70px" value="${k.limit_requests}"></td>
       <td><input class="q-tok" style="width:90px" value="${k.limit_tokens}"></td>
+      <td><input class="q-rpm" style="width:70px" value="${Number((rl.limits||{})[k.keyId]||0)}"></td>
       <td><button onclick="saveQuota(this)">SET</button> <button onclick="delQuota('${esc(k.keyId)}')">X</button></td></tr>`).join('') + `</table>`;
   const p = await api('/api/pricing');
   const def = p.default || {input:0, output:0};
@@ -578,6 +642,8 @@ async function saveQuota(btn){
     limit_requests: Number(tr.querySelector('.q-req').value)||0,
     limit_tokens: Number(tr.querySelector('.q-tok').value)||0};
   await api('/api/quota', {method:'POST', body: JSON.stringify(body)});
+  const rpm = Number(tr.querySelector('.q-rpm').value)||0;
+  await api('/api/ratelimit', {method:'POST', body: JSON.stringify({key_id: tr.dataset.id, rpm})});
   loadQuota();
 }
 

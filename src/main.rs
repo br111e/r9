@@ -1,4 +1,5 @@
 mod db;
+mod fast;
 mod pro;
 mod routes;
 mod routing;

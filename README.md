@@ -79,17 +79,27 @@ Base dir: `R9_CLI_HOME` (default `$HOME`).
 - Translator lab: `GET /api/translator/list`, `POST /api/translator/translate`
 - Provider nodes CRUD, combo presets, `/api/version`, `/api/tags`, `/api/init`
 
+### Performance & control (v0.3.0)
+- **Response cache**: in-memory LRU + TTL for non-stream chat (OpenAI / Anthropic / Responses / Gemini share one cached OpenAI response). Header `x-r9-cache: hit|miss`. Toggle via dashboard or `GET/POST /api/cache` (`enabled`, `ttl_secs`, `max_entries`), clear via `POST /api/cache/clear`. Off by default (`R9_CACHE=1` or dashboard).
+- **Rate limit per API key**: sliding 60s window, `GET/POST /api/ratelimit`, `DELETE /api/ratelimit/{key_id}` → `429 rate_limit_error` with `retry_after`.
+- **Metrics**: `GET /api/metrics` — uptime, RSS, DB size, request/error counts, EMA latency (global + per provider), cache hit stats, RPM limits.
+- **Model discovery**: `GET /api/providers/{id}/models` fetches the upstream model list.
+- **Session on /v1**: session tokens used as bearer token are validated (TTL + password hash) before bypassing API-key checks.
+
 ### Security hardening
 - Admin sessions: TTL 12h (`R9_SESSION_TTL_SECS`), bound to password hash (password change kills all sessions), `POST /api/logout` revokes token
 - Login rate limit: 5 failures → 2-minute lock (per IP + global)
 - Constant-time API key / session comparison
 - Headers: CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, COOP, Permissions-Policy; `no-store` on `/api` and `/v1`
+- Settings password change requires a valid session even when `requireLogin` is off
+- `/v1/*` denies with `401` when no API key exists (override `R9_ALLOW_OPEN=1`)
+- `/v1/web/fetch` SSRF guard: URL normalization, private/loopback/link-local/CGNAT/IPv6 checks, DNS resolution check
 - CORS same-origin by default; allowlist via `R9_CORS_ORIGINS`
 - Body limit 8 MB, request timeout 900s, upstream redirects max 3
 - Provider `baseUrl` must be `http(s)://`; name/prefix sanitized
 
 ### Dashboard
-Tabs: Dashboard · Providers · Combos · API keys · Quota · Logs · Bridge · Security · CLI tools · Features · Playground.
+Tabs: Dashboard · Providers · Combos · API keys · Quota · Logs · Bridge · Security · CLI tools · Features · Metrics · Playground.
 Themes: cream (birds) ↔ dark (stars), persisted in `localStorage`; pixel `9R` logo.
 
 ![security tab](shot_security.png)
@@ -102,12 +112,17 @@ Themes: cream (birds) ↔ dark (stars), persisted in `localStorage`; pixel `9R` 
 | `R9_SESSION_TTL_SECS` | `43200` | admin session TTL |
 | `R9_CORS_ORIGINS` | *(empty)* | comma-separated CORS allowlist |
 | `R9_CLI_HOME` | `$HOME` | base dir for CLI tool configs |
+| `R9_CACHE` | `0` | set `1` to enable response cache at startup |
+| `R9_CACHE_TTL_SECS` | `60` | cache TTL (1–86400) |
+| `R9_CACHE_MAX` | `256` | max cached responses (1–10000) |
+| `R9_ALLOW_OPEN` | *(unset)* | `1` allows `/v1` with zero API keys (insecure) |
 
 ## Performance notes
 - SQLite: WAL, `synchronous=NORMAL`, `temp_store=MEMORY`, `mmap_size=256MB`, indexes on `timestamp`/`model`/`provider`
 - Metadata snapshot cache 3s (invalidated on writes), usage summary cache 2s
 - HTTP client: keep-alive pool 64/host, TCP nodelay, 60s keepalive
-- Benchmark (mock upstream, 2 vCPU): relay ~2,100 rps p50 6.4 ms; `/api/status` ~5,300 rps p50 2.1 ms
+- Hot path: API key lookup uses the snapshot `Arc` + constant-time compare without cloning the whole key list
+- Benchmark (local mock, 16 threads, 600 req): relay 259 rps → **2,934 rps** with response cache on (11.3×), p95 14.8 → 10.9 ms
 
 ## Layout
 
@@ -118,6 +133,7 @@ src/db.rs        SQLite compat layer, caches, analytics
 src/routing.rs   combos, failover, cooldown, aliases
 src/translate.rs OpenAI ↔ Anthropic / Responses / Gemini
 src/routes.rs    core HTTP handlers, auth, security middleware
+src/fast.rs      response cache, per-key RPM limit, metrics, model discovery
 src/pro.rs       quota/pricing, analytics, models pro, settings,
                  translator lab, CLI tools, provider nodes, v1 extras
 ui/index.html    dashboard (embedded)

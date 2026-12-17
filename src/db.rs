@@ -310,6 +310,17 @@ impl Db {
     pub fn api_keys(&self) -> Vec<ApiKeyRow> {
         self.snapshot().keys.clone()
     }
+    pub fn keys_count(&self) -> usize {
+        self.snapshot().keys.len()
+    }
+    /// Look up a single API key with constant-time compare (no Vec clone of all keys).
+    pub fn lookup_key(&self, given: &str) -> Option<ApiKeyRow> {
+        let snap = self.snapshot();
+        snap.keys
+            .iter()
+            .find(|x| crate::routes::ct_eq(x.key.as_bytes(), given.as_bytes()))
+            .cloned()
+    }
     pub fn combos(&self) -> Vec<ComboRow> {
         self.snapshot().combos.clone()
     }
